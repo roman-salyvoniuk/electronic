@@ -2,60 +2,104 @@
 
 const int PIN_DIR  = 2;
 const int PIN_STOP = A0;
-const int SPEED    = 110;
 
-AF_DCMotor m1(1, MOTOR12_1KHZ);
-AF_DCMotor m2(2, MOTOR12_1KHZ);
-AF_DCMotor m3(3, MOTOR34_1KHZ);
-AF_DCMotor m4(4, MOTOR34_1KHZ);
+const int MOTOR_FL_CHANNEL = 1;
+const int MOTOR_RL_CHANNEL = 2;
+const int MOTOR_RR_CHANNEL = 3;
+const int MOTOR_FR_CHANNEL = 4;
 
-enum Direction { DIR_STOP, DIR_FORWARD, DIR_BACKWARD };
+const int STOP_SPEED      = 0;
+const int MIN_RUN_SPEED   = 55;
+const int CRUISE_SPEED    = 110;
+const int BRAKE_STEP      = 20;
+const unsigned long BRAKE_INTERVAL_MS = 10;
+
+AF_DCMotor motorFL(MOTOR_FL_CHANNEL, MOTOR12_1KHZ);
+AF_DCMotor motorRL(MOTOR_RL_CHANNEL, MOTOR12_1KHZ);
+AF_DCMotor motorRR(MOTOR_RR_CHANNEL, MOTOR34_1KHZ);
+AF_DCMotor motorFR(MOTOR_FR_CHANNEL, MOTOR34_1KHZ);
+
+enum Direction {
+  DIR_STOP,
+  DIR_FORWARD,
+  DIR_BACKWARD
+};
 
 Direction currentDir = DIR_STOP;
-int speedNow = 0;
+int speedNow = STOP_SPEED;
 unsigned long lastBrakeMs = 0;
 
-void drive(Direction d, int s) {
-  m1.setSpeed(s);
-  m2.setSpeed(s);
-  m3.setSpeed(s);
-  m4.setSpeed(s);
+void initPins() {
+  pinMode(PIN_DIR, INPUT);
+  pinMode(PIN_STOP, INPUT);
+}
 
-  uint8_t cmd = RELEASE;
-  if (d == DIR_FORWARD)       cmd = FORWARD;
-  else if (d == DIR_BACKWARD) cmd = BACKWARD;
+void drive(Direction dir, int speedValue) {
+  motorFL.setSpeed(speedValue);
+  motorRL.setSpeed(speedValue);
+  motorRR.setSpeed(speedValue);
+  motorFR.setSpeed(speedValue);
 
-  m1.run(cmd);
-  m2.run(cmd);
-  m3.run(cmd);
-  m4.run(cmd);
+  uint8_t command = RELEASE;
+  if (dir == DIR_FORWARD) {
+    command = FORWARD;
+  } else if (dir == DIR_BACKWARD) {
+    command = BACKWARD;
+  }
+
+  motorFL.run(command);
+  motorRL.run(command);
+  motorRR.run(command);
+  motorFR.run(command);
+}
+
+Direction readTargetDirection() {
+  if (digitalRead(PIN_STOP) == HIGH) {
+    return DIR_STOP;
+  }
+  if (digitalRead(PIN_DIR) == HIGH) {
+    return DIR_FORWARD;
+  }
+  return DIR_BACKWARD;
+}
+
+void brakeStep(unsigned long now) {
+  if (now - lastBrakeMs < BRAKE_INTERVAL_MS) {
+    return;
+  }
+  lastBrakeMs = now;
+  speedNow -= BRAKE_STEP;
+  if (speedNow < MIN_RUN_SPEED) {
+    speedNow = STOP_SPEED;
+  }
+  drive(currentDir, speedNow);
+}
+
+void switchDirection(Direction targetDir) {
+  currentDir = targetDir;
+  speedNow = (targetDir == DIR_STOP) ? STOP_SPEED : CRUISE_SPEED;
+  drive(currentDir, speedNow);
+}
+
+void updateMotion() {
+  unsigned long now = millis();
+  Direction targetDir = readTargetDirection();
+
+  if (currentDir == targetDir) {
+    return;
+  }
+  if (speedNow > STOP_SPEED) {
+    brakeStep(now);
+  } else {
+    switchDirection(targetDir);
+  }
 }
 
 void setup() {
-  pinMode(PIN_DIR, INPUT);
-  pinMode(PIN_STOP, INPUT);
-  drive(DIR_STOP, 0);
+  initPins();
+  drive(DIR_STOP, STOP_SPEED);
 }
 
 void loop() {
-  unsigned long now = millis();
-
-  Direction targetDir = DIR_BACKWARD;
-  if (digitalRead(PIN_STOP) == HIGH)     targetDir = DIR_STOP;
-  else if (digitalRead(PIN_DIR) == HIGH) targetDir = DIR_FORWARD;
-
-  if (currentDir != targetDir) {
-    if (speedNow > 0) {
-      if (now - lastBrakeMs >= 10) {
-        lastBrakeMs = now;
-        speedNow -= 20;
-        if (speedNow < 55) speedNow = 0;
-        drive(currentDir, speedNow);
-      }
-    } else {
-      currentDir = targetDir;
-      speedNow = (targetDir == DIR_STOP) ? 0 : SPEED;
-      drive(currentDir, speedNow);
-    }
-  }
+  updateMotion();
 }
