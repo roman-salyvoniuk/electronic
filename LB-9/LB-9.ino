@@ -48,13 +48,12 @@ bool readColorFromUart(int& red, int& green, int& blue) {
   return true;
 }
 
-void setup() {
+void initSerial() {
   Serial.begin(SERIAL_BAUD_RATE);
   Serial.setTimeout(SERIAL_TIMEOUT_MS);
-  initRgbMatrix();
 }
 
-void loop() {
+void updateColorFromUart() {
   int red = MIN_COLOR;
   int green = MIN_COLOR;
   int blue = MIN_COLOR;
@@ -62,4 +61,13 @@ void loop() {
   if (readColorFromUart(red, green, blue)) {
     setMatrixColor(red, green, blue);
   }
+}
+
+void setup() {
+  initSerial();
+  initRgbMatrix();
+}
+
+void loop() {
+  updateColorFromUart();
 }
